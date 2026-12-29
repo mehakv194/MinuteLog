@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>MinuteLog · Transcript search</title>
+<style>
+body{margin:6vh auto;padding:0 6%;max-width:810px;background:#f6f7f3;color:#172e2b;font:16px/1.5 system-ui}
+header,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}strong{font-size:22px;letter-spacing:-1px}
+h1{font-size:clamp(32px,6vw,58px);letter-spacing:-.05em;margin:7vh 0 20px}
+input,button{font:inherit;color:inherit}button{background:#144e43;color:white;border:0;padding:10px 16px;border-radius:8px;cursor:pointer}
+input[type=search]{width:100%;padding:18px;border:1px solid #93b0a8;border-radius:10px;font-size:19px}
+section{padding:20px 0;border-top:1px solid #ccd6ce}
+small,summary,#status{color:#40685f}summary{cursor:pointer;font-size:14px}
+p{overflow-wrap:anywhere}details p{padding-left:16px;border-left:2px solid #bdd6cd}
+</style>
+<header><strong>MinuteLog</strong><small>Local session · Cleared on refresh</small></header>
+<main>
+<h1>Who said what?</h1>
+<input type="search" id="query" aria-label="Search transcripts" placeholder="Try sample A or Priya delivery" autocomplete="off">
+<p id="status" role="status"></p>
+<nav><button id="open">Open TXT files</button><input hidden id="files" type="file" accept=".txt" multiple>
+<button id="demo">Reset to demo</button></nav>
+<p><small>Opening files replaces this session. Speaker names come from the transcript.</small></p>
+<div id="results"></div>
+</main>
+<script src="src/search.js"></script>
+<script>
+const {parse, search} = window.MinuteLog;
+const get = id => document.getElementById(id);
+const query = get('query');
+let meetings = [];
+function add(parent, tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  parent.append(element);
+  return element;
+}
+function render() {
+  const results = get('results');
+  results.replaceChildren();
+  const hits = search(meetings.flat(), query.value);
+  get('status').textContent = hits.length + ' matches across ' + meetings.length + ' loaded meetings';
+  for (const {passage: row, exact} of hits) {
+    const item = add(results, 'section', '');
+    add(item, 'small', [row.meeting, row.time, exact ? '' : 'Related term'].filter(Boolean).join(' · '));
+    add(item, 'p', row.speaker + ' — ' + row.text);
+    const context = add(item, 'details', '');
+    add(context, 'summary', 'View in context');
+    const source = meetings.find(lines => lines[row.index] === row);
+    for (const line of source.slice(Math.max(0,row.index-1),row.index+2)) {
+      add(context, 'p', [line.time, line.speaker, line.text].filter(Boolean).join(' · '));
+    }
+  }
+}
+function load(data) {
+  meetings = data;
+  query.value = '';
+  render();
+}
+get('demo').onclick = () => load([
+  parse('[00:13] Priya: Product A needs a blue sleeve.\n[00:28] Dev: I will check the dimensions.', 'Monday · Design'),
+  parse('[01:04] Dev: Sample A passed the fit check.\n[01:20] Priya: Delivery is due Friday.', 'Wednesday · Review')
+]);
+get('open').onclick = () => get('files').click();
+get('files').onchange = async event => {
+  const files = Array.from(event.target.files);
+  if (!files.length) return;
+  event.target.value = '';
+  try {
+    load(await Promise.all(files.map(async file => parse(await file.text(), file.name))));
+  } catch {
+    get('status').textContent = 'Could not read the files. Try a local UTF-8 text file.';
+  }
+};
+query.oninput = render;
+get('demo').click();
+</script>
+</html>
